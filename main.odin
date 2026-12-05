@@ -126,10 +126,6 @@ main :: proc() {
 		}
 	}
 
-	main_loop(rom, variant, display, &audio)
-}
-
-main_loop :: proc(rom: []u8, variant: Variant, display: Display, audio: ^Audio) {
 	vm: Virtual_Machine
 	load_rom(&vm, rom)
 	vm.variant = variant
