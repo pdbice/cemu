@@ -148,10 +148,6 @@ main :: proc() {
 					keypad.key_released = true
 				}
 				#partial switch sdl_event.key.scancode {
-				case .F4:
-					mem.zero(&vm, size_of(Virtual_Machine))
-					load_rom(&vm, rom)
-					vm.variant = variant
 				case  .X: keypad_key_released(&vm.keypad, 0)
 				case ._1: keypad_key_released(&vm.keypad, 1)
 				case ._2: keypad_key_released(&vm.keypad, 2)
@@ -173,6 +169,10 @@ main :: proc() {
 				#partial switch sdl_event.key.scancode {
 				case .ESCAPE:
 					return
+				case .F4:
+					mem.zero(&vm, size_of(Virtual_Machine))
+					load_rom(&vm, rom)
+					vm.variant = variant
 				case  .X: vm.keypad.state[ 0] = true
 				case ._1: vm.keypad.state[ 1] = true
 				case ._2: vm.keypad.state[ 2] = true
