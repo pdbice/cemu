@@ -8,33 +8,31 @@ Variant :: enum {
 	Cosmac,
 }
 
-Video :: struct {
-	framebuffer: [8192]u8,
-	length:      int,
-	width:       int,
-	height:      int,
-}
-
-Keypad :: struct {
-	state:        [16]bool,
-	wait_key:     u8,
-	key_released: bool,
-}
-
 Virtual_Machine :: struct {
-	video:            Video,
-	ram:              [4096]u8,
-	stack:            [12]u16,
-	keypad:           Keypad,
-	v_registers:      [16]u8,
-	rpl_flags:        [8]u8,
 	variant:          Variant,
+
+	framebuffer:      [8192]u8,
+	video_length:     int,
+	video_width:      int,
+	video_height:     int,
+	vblank_interrupt: bool,
+	key_state:        [16]bool,
+
+	wait_key:         u8,
+	key_released:     bool,
+	ram:              [4096]u8,
+
 	program_counter:  u16,
 	index_register:   u16,
+
+	stack:            [12]u16,
 	stack_pointer:    u8,
+
+	v_registers:      [16]u8,
+	rpl_flags:        [8]u8,
+
 	delay_timer:      u8,
 	sound_timer:      u8,
-	vblank_interrupt: bool,
 }
 
 load_rom :: proc(vm: ^Virtual_Machine, rom: []u8) {
@@ -62,9 +60,9 @@ load_rom :: proc(vm: ^Virtual_Machine, rom: []u8) {
 	copy(vm.ram[:], font[:])
 	copy(vm.ram[512:], rom[:])
 
-	vm.video.length = 2048
-	vm.video.width = 64
-	vm.video.height = 32
+	vm.video_length = 2048
+	vm.video_width = 64
+	vm.video_height = 32
 
 	vm.program_counter = 512
 }
@@ -89,36 +87,36 @@ fetch_and_execute :: proc(vm: ^Virtual_Machine) {
 		}
 		switch opcode_low {
 		case 0xE0:
-			vm.video.framebuffer = 0
+			vm.framebuffer = 0
 		case 0xEE:
 			vm.stack_pointer -= 1
 			vm.program_counter = vm.stack[vm.stack_pointer]
 			vm.stack[vm.stack_pointer] = 0
 		case 0xFB:
-			scroll_right(&vm.video)
+			scroll_right(vm)
 		case 0xFC:
-			scroll_left(&vm.video)
+			scroll_left(vm)
 		case 0xFD:
 			vm.program_counter -= 2
 		case 0xFE:
 			if vm.variant == .Cosmac {
 				return
 			}
-			vm.video.length = 2048
-			vm.video.width = 64
-			vm.video.height = 32
-			vm.video.framebuffer = 0
+			vm.video_length = 2048
+			vm.video_width = 64
+			vm.video_height = 32
+			vm.framebuffer = 0
 		case 0xFF:
 			if vm.variant == .Cosmac {
 				return
 			}
-			vm.video.length = 8192
-			vm.video.width = 128
-			vm.video.height = 64
-			vm.video.framebuffer = 0
+			vm.video_length = 8192
+			vm.video_width = 128
+			vm.video_height = 64
+			vm.framebuffer = 0
 		case:
 			if y_operand == 0xC {
-				scroll_down(&vm.video, n_operand)
+				scroll_down(vm, n_operand)
 			}
 		}
 	case 0x10:
@@ -235,11 +233,11 @@ fetch_and_execute :: proc(vm: ^Virtual_Machine) {
 	case 0xE0:
 		switch opcode_low {
 		case 0x9E:
-			if vm.keypad.state[vm.v_registers[x_operand] & 0xF] {
+			if vm.key_state[vm.v_registers[x_operand] & 0xF] {
 				vm.program_counter += 2
 			}
 		case 0xA1:
-			if !vm.keypad.state[vm.v_registers[x_operand] & 0xF] {
+			if !vm.key_state[vm.v_registers[x_operand] & 0xF] {
 				vm.program_counter += 2
 			}
 		}
@@ -248,9 +246,9 @@ fetch_and_execute :: proc(vm: ^Virtual_Machine) {
 		case 0x07:
 			vm.v_registers[x_operand] = vm.delay_timer
 		case 0x0A:
-			if vm.keypad.key_released {
-				vm.v_registers[x_operand] = vm.keypad.wait_key
-				vm.keypad.key_released = false
+			if vm.key_released {
+				vm.v_registers[x_operand] = vm.wait_key
+				vm.key_released = false
 				return
 			}
 			vm.program_counter -= 2
@@ -289,55 +287,55 @@ fetch_and_execute :: proc(vm: ^Virtual_Machine) {
 	}
 }
 
-scroll_right :: proc(video: ^Video) {
-	for row_start := 0; row_start < video.length; row_start += video.width {
+scroll_right :: proc(vm: ^Virtual_Machine) {
+	for row_start := 0; row_start < vm.video_length; row_start += vm.video_width {
 		copy(
-			video.framebuffer[row_start + 4:],
-			video.framebuffer[row_start:][:video.width - 4]
+			vm.framebuffer[row_start + 4:],
+			vm.framebuffer[row_start:][:vm.video_width - 4]
 		)
-		slice.zero(video.framebuffer[row_start:][:4])
+		slice.zero(vm.framebuffer[row_start:][:4])
 	}
 }
 
-scroll_left :: proc(video: ^Video) {
-	for row_start := 0; row_start < video.length; row_start += video.width {
+scroll_left :: proc(vm: ^Virtual_Machine) {
+	for row_start := 0; row_start < vm.video_length; row_start += vm.video_width {
 		copy(
-			video.framebuffer[row_start:],
-			video.framebuffer[row_start + 4:][:video.width - 4]
+			vm.framebuffer[row_start:],
+			vm.framebuffer[row_start + 4:][:vm.video_width - 4]
 		)
-		slice.zero(video.framebuffer[row_start + video.width - 4:][:4])
+		slice.zero(vm.framebuffer[row_start + vm.video_width - 4:][:4])
 	}
 }
 
-scroll_down :: proc(video: ^Video, rows: u8) {
-	scroll_height := int(rows) * video.width
-	scroll_length := video.length - scroll_height
-	copy(video.framebuffer[scroll_height:], video.framebuffer[:scroll_length])
-	slice.zero(video.framebuffer[:scroll_height])
+scroll_down :: proc(vm: ^Virtual_Machine, rows: u8) {
+	scroll_height := int(rows) * vm.video_width
+	scroll_length := vm.video_length - scroll_height
+	copy(vm.framebuffer[scroll_height:], vm.framebuffer[:scroll_length])
+	slice.zero(vm.framebuffer[:scroll_height])
 }
 
 draw_8xN :: proc(vm: ^Virtual_Machine, x_operand, y_operand, n_operand: u8) {
 	vm.v_registers[15] = 0
 
-	x_start := int(vm.v_registers[x_operand]) & (vm.video.width - 1)
-	pixel_y := int(vm.v_registers[y_operand]) & (vm.video.height - 1)
+	x_start := int(vm.v_registers[x_operand]) & (vm.video_width - 1)
+	pixel_y := int(vm.v_registers[y_operand]) & (vm.video_height - 1)
 
 	for sprite_index in vm.index_register..<vm.index_register + u16(n_operand) {
 		sprite_row := vm.ram[sprite_index]
 		shift_length: u8 = 7
-		framebuffer_index := pixel_y * vm.video.width + x_start
+		framebuffer_index := pixel_y * vm.video_width + x_start
 		for pixel_x in x_start..<x_start + 8 {
-			if pixel_x == vm.video.width {
+			if pixel_x == vm.video_width {
 				break
 			}
 			sprite_bit := (sprite_row >> shift_length) & 1
-			vm.v_registers[15] |= vm.video.framebuffer[framebuffer_index] & sprite_bit
-			vm.video.framebuffer[framebuffer_index] ~= sprite_bit
+			vm.v_registers[15] |= vm.framebuffer[framebuffer_index] & sprite_bit
+			vm.framebuffer[framebuffer_index] ~= sprite_bit
 			framebuffer_index += 1
 			shift_length -= 1
 		}
 		pixel_y += 1
-		if pixel_y == vm.video.height {
+		if pixel_y == vm.video_height {
 			break
 		}
 	}
@@ -346,25 +344,25 @@ draw_8xN :: proc(vm: ^Virtual_Machine, x_operand, y_operand, n_operand: u8) {
 draw_16x16 :: proc(vm: ^Virtual_Machine, x_operand, y_operand: u8) {
 	vm.v_registers[15] = 0
 
-	x_start := int(vm.v_registers[x_operand]) & (vm.video.width - 1)
-	pixel_y := int(vm.v_registers[y_operand]) & (vm.video.height - 1)
+	x_start := int(vm.v_registers[x_operand]) & (vm.video_width - 1)
+	pixel_y := int(vm.v_registers[y_operand]) & (vm.video_height - 1)
 
 	for sprite_index := vm.index_register; sprite_index < vm.index_register + 32; sprite_index += 2 {
 		sprite_row: u16 = u16(vm.ram[sprite_index]) << 8 | u16(vm.ram[sprite_index + 1])
 		shift_length: u16 = 15
-		framebuffer_index := pixel_y * vm.video.width + x_start
+		framebuffer_index := pixel_y * vm.video_width + x_start
 		for pixel_x in x_start..<x_start + 16 {
-			if pixel_x == vm.video.width {
+			if pixel_x == vm.video_width {
 				break
 			}
 			sprite_bit := u8(sprite_row >> shift_length) & 1
-			vm.v_registers[15] |= vm.video.framebuffer[framebuffer_index] & sprite_bit
-			vm.video.framebuffer[framebuffer_index] ~= sprite_bit
+			vm.v_registers[15] |= vm.framebuffer[framebuffer_index] & sprite_bit
+			vm.framebuffer[framebuffer_index] ~= sprite_bit
 			framebuffer_index += 1
 			shift_length -= 1
 		}
 		pixel_y += 1
-		if pixel_y == vm.video.height {
+		if pixel_y == vm.video_height {
 			break
 		}
 	}
